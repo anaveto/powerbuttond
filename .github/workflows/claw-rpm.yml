@@ -1,0 +1,31 @@
+name: claw rpm
+on:
+  push:
+    branches:
+      - ci/claw-rpm
+  workflow_dispatch:
+jobs:
+  rpm:
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:45
+    timeout-minutes: 20
+    steps:
+      - run: dnf install -y git rpm-build rpmdevtools make gcc cpio systemd-rpm-macros 'pkgconfig(libudev)' 'pkgconfig(libevdev)' 'pkgconfig(libsystemd)'
+      - uses: actions/checkout@v4
+      - run: |
+          top="$GITHUB_WORKSPACE/rpmbuild"
+          mkdir -p "$top/SOURCES"
+          cp packaging/*.patch "$top/SOURCES/"
+          spectool -g -C "$top/SOURCES" packaging/powerbuttond.spec
+          sha256sum "$top"/SOURCES/*
+          rpmbuild --define "_topdir $top" -bb packaging/powerbuttond.spec
+      - run: |
+          rpm=$(ls rpmbuild/RPMS/x86_64/*.rpm)
+          rpm -qip "$rpm"
+          rpm2cpio "$rpm" | cpio -idm --quiet ./usr/lib/hwsupport/steamos-powerbuttond
+          grep -c sd_bus_call_method usr/lib/hwsupport/steamos-powerbuttond
+          sha256sum "$rpm" usr/lib/hwsupport/steamos-powerbuttond
+      - uses: actions/upload-artifact@v4
+        with:
+          name: powerbuttond-rpm
+          path: rpmbuild/RPMS/x86_64/*.rpm
