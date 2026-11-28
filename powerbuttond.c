@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <systemd/sd-bus.h>
 #include <unistd.h>
 
 #define MAX_DEVS 10
@@ -153,6 +154,25 @@ void steam_message(const char* type) {
 	}
 }
 
+bool sleep_inhibited(void) {
+	sd_bus* bus = NULL;
+	sd_bus_message* reply = NULL;
+	const char* result = NULL;
+	bool inhibited = false;
+
+	if (sd_bus_open_system(&bus) < 0) {
+		return false;
+	}
+	if (sd_bus_call_method(bus, "org.freedesktop.login1", "/org/freedesktop/login1",
+	                       "org.freedesktop.login1.Manager", "CanSuspend", NULL, &reply, "") >= 0 &&
+	    sd_bus_message_read(reply, "s", &result) >= 0) {
+		inhibited = strstr(result, "inhibit") != NULL;
+	}
+	sd_bus_message_unref(reply);
+	sd_bus_unref(bus);
+	return inhibited;
+}
+
 void close_devs(struct evdev_context* devs, size_t num_devs) {
 	size_t i;
 	for (i = 0; i < num_devs; ++i) {
@@ -248,7 +268,9 @@ int main(int argc, char* argv[]) {
 							alarm(1);
 						} else if (ev.value == 0 && press_active) {
 							press_active = false;
-							steam_message("shortpowerpress");
+							if (!sleep_inhibited()) {
+								steam_message("shortpowerpress");
+							}
 						}
 						break;
 					case KEY_LEFTSHIFT:
