@@ -1,0 +1,59 @@
+diff -ru a/Makefile b/Makefile
+--- a/Makefile	2026-02-27 06:06:01
++++ b/Makefile	2026-11-28 01:09:10
+@@ -1,5 +1,5 @@
+-LIB_CFLAGS := $(shell pkg-config --cflags libevdev libudev)
+-LIB_LDFLAGS := $(shell pkg-config --libs libevdev libudev)
++LIB_CFLAGS := $(shell pkg-config --cflags libevdev libudev libsystemd)
++LIB_LDFLAGS := $(shell pkg-config --libs libevdev libudev libsystemd)
+ 
+ CFLAGS += -Wall -Wextra $(LIB_CFLAGS)
+ 
+diff -ru a/powerbuttond.c b/powerbuttond.c
+--- a/powerbuttond.c	2026-11-28 01:08:54
++++ b/powerbuttond.c	2026-11-28 01:09:10
+@@ -18,6 +18,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <sys/wait.h>
++#include <systemd/sd-bus.h>
+ #include <time.h>
+ #include <unistd.h>
+ 
+@@ -178,6 +179,25 @@
+ 	}
+ }
+ 
++bool sleep_inhibited(void) {
++	sd_bus* bus = NULL;
++	sd_bus_message* reply = NULL;
++	const char* result = NULL;
++	bool inhibited = false;
++
++	if (sd_bus_open_system(&bus) < 0) {
++		return false;
++	}
++	if (sd_bus_call_method(bus, "org.freedesktop.login1", "/org/freedesktop/login1",
++	                       "org.freedesktop.login1.Manager", "CanSuspend", NULL, &reply, "") >= 0 &&
++	    sd_bus_message_read(reply, "s", &result) >= 0) {
++		inhibited = strstr(result, "inhibit") != NULL;
++	}
++	sd_bus_message_unref(reply);
++	sd_bus_unref(bus);
++	return inhibited;
++}
++
+ void close_devs(struct evdev_context* devs, size_t num_devs) {
+ 	size_t i;
+ 	for (i = 0; i < num_devs; ++i) {
+@@ -331,7 +351,9 @@
+ 							press_active = false;
+ 							if (now - last_sent_press_time >= MIN_PRESS_INTERVAL_MS) {
+ 								last_sent_press_time = now;
+-								steam_message("shortpowerpress");
++								if (!sleep_inhibited()) {
++									steam_message("shortpowerpress");
++								}
+ 							} else {
+ 								fprintf(stderr, "steamos-powerbuttond: throttling rapid shortpowerpress (%lu ms since last)\n",
+ 								        (unsigned long)(now - last_sent_press_time));
