@@ -2,7 +2,7 @@
 
 Name:           powerbuttond
 Version:        4.2
-Release:        2.1.git9a84718%?dist
+Release:        2.2.git1b68ea4%?dist
 Summary:        Steam Deck power button daemon
 
 License:        BSD-2-clause
@@ -10,6 +10,7 @@ URL:            https://gitlab.steamos.cloud/holo/powerbuttond
 Source:		    %{url}/-/archive/v%{version}/powerbuttond-v%{version}.tar.gz
 Patch0:         0001-wake-debounce-and-throttle.patch
 Patch1:         0002-power-press-sleep-inhibited.patch
+Patch2:         0003-power-press-kept-until-sleep-allowed.patch
 Packager:       madonuko <mado@fyralabs.com>
 BuildRequires:  systemd-rpm-macros
 BuildRequires:  pkgconfig(libudev)
