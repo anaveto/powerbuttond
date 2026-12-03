@@ -173,6 +173,64 @@ bool sleep_inhibited(void) {
 	return inhibited;
 }
 
+bool has_word(const char* list, const char* word) {
+	size_t len = strlen(word);
+	const char* p;
+
+	for (p = list; (p = strstr(p, word)) != NULL; p += len) {
+		if ((p == list || p[-1] == ':') && (p[len] == '\0' || p[len] == ':')) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void sleep_block_reasons(char* reasons, size_t size) {
+	sd_bus* bus = NULL;
+	sd_bus_message* reply = NULL;
+	const char *what, *who, *why, *mode;
+	uint32_t uid, pid;
+	size_t len;
+
+	reasons[0] = '\0';
+	if (sd_bus_open_system(&bus) < 0) {
+		return;
+	}
+	if (sd_bus_call_method(bus, "org.freedesktop.login1", "/org/freedesktop/login1",
+	                       "org.freedesktop.login1.Manager", "ListInhibitors", NULL, &reply, "") >= 0 &&
+	    sd_bus_message_enter_container(reply, SD_BUS_TYPE_ARRAY, "(ssssuu)") >= 0) {
+		while (sd_bus_message_read(reply, "(ssssuu)", &what, &who, &why, &mode, &uid, &pid) > 0) {
+			if (strncmp(mode, "block", 5) != 0 || !has_word(what, "sleep")) {
+				continue;
+			}
+			len = strlen(reasons);
+			snprintf(reasons + len, size - len, "%s%s", len > 0 ? ", " : "", why[0] != '\0' ? why : who);
+		}
+	}
+	sd_bus_message_unref(reply);
+	sd_bus_unref(bus);
+}
+
+void notify_sleep_inhibited(void) {
+	char reasons[256];
+	sd_bus* bus = NULL;
+	sd_bus_message* msg = NULL;
+
+	sleep_block_reasons(reasons, sizeof(reasons));
+	fprintf(stderr, "steamos-powerbuttond: sleep is inhibited (%s), short press not sent\n", reasons);
+	if (sd_bus_open_user(&bus) < 0) {
+		return;
+	}
+	if (sd_bus_message_new_method_call(bus, &msg, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+	                                   "org.freedesktop.Notifications", "Notify") >= 0 &&
+	    sd_bus_message_append(msg, "susssasa{sv}i", "Power", 0, "", "Sleep is disabled", reasons, 0, 0, -1) >= 0 &&
+	    sd_bus_message_set_expect_reply(msg, 0) >= 0) {
+		sd_bus_send(bus, msg, NULL);
+	}
+	sd_bus_message_unref(msg);
+	sd_bus_flush_close_unref(bus);
+}
+
 void close_devs(struct evdev_context* devs, size_t num_devs) {
 	size_t i;
 	for (i = 0; i < num_devs; ++i) {
@@ -270,6 +328,8 @@ int main(int argc, char* argv[]) {
 							press_active = false;
 							if (!sleep_inhibited()) {
 								steam_message("shortpowerpress");
+							} else {
+								notify_sleep_inhibited();
 							}
 						}
 						break;
